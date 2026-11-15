@@ -1,61 +1,116 @@
-import { Injectable, HttpException, HttpStatus, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus, NotFoundException, ConflictException, BadRequestException, GoneException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { RabbitMQPublisherService} from '../rabbitMQ/rabbitmq-publisher.service'
-import * as geoip from 'geoip-lite';
-import { Url, UrlDocument } from '../schemas/url.schema';
-import { CreateUrlDto } from '../dto/create-url.dto';
-import { UpdateUrlDto } from '../dto/update-url.dto';
+import { Url, UrlDocument } from './schemas/url.schema';
+import { CreateUrlDto } from './dto/create-url.dto';
+import { UpdateUrlDto } from './dto/update-url.dto';
 import * as crypto from 'crypto';
+import * as geoip from 'geoip-lite';
+import { UAParser } from 'ua-parser-js';
 
 @Injectable()
 export class UrlService {
+  private readonly reservedAliases = [
+    'admin', 'api', 'auth', 'login', 'signup', 'logout', 'verify', 'dashboard', 'settings', 'health', 'metrics',
+  ];
+
   constructor(
     @InjectModel(Url.name) private readonly urlModel: Model<UrlDocument>,
-    private readonly publisher: RabbitMQPublisherService, 
+    private readonly publisher: any,
   ) {}
 
-  // Helper to generate a unique short code
   private generateShortCode(): string {
     return crypto.randomBytes(4).toString('base64url').substring(0, 6);
   }
 
-  async createUrl(dto: CreateUrlDto, userId?: string) {
-    try {
-      let shortCode = dto.customCode || this.generateShortCode();
+  async checkAliasAvailability(alias: string) {
+    const sanitizedAlias = alias.toLowerCase().trim();
 
-      // Check if custom code already exists
-      if (shortCode) {
-        const existing = await this.urlModel.findOne({ shortCode });
-        if (existing) {
-          throw new ConflictException('Custom url is already taken');
+    if (this.reservedAliases.includes(sanitizedAlias)) {
+      throw new BadRequestException('This alias is reserved and cannot be used.');
+    }
+
+    const isValidFormat = /^[a-zA-Z0-9-_]{3,30}$/.test(sanitizedAlias);
+    if (!isValidFormat) {
+      throw new BadRequestException('Invalid format. Use 3-30 characters (letters, numbers, hyphens, underscores).');
+    }
+
+    const existing = await this.urlModel.findOne({ shortCode: sanitizedAlias });
+    
+    return {
+      available: !existing,
+      message: existing ? 'Alias is already taken' : 'Alias is available',
+    };
+  }
+
+  async createUrl(userId: string, dto: CreateUrlDto) {
+    try {
+      let shortCode: string;
+
+      if (dto.customAlias) {
+        const sanitizedAlias = dto.customAlias.trim();
+
+        if (this.reservedAliases.includes(sanitizedAlias.toLowerCase())) {
+          throw new BadRequestException(`The alias "${sanitizedAlias}" is reserved and cannot be used.`);
         }
+
+        const existing = await this.urlModel.findOne({ shortCode: sanitizedAlias });
+        if (existing) {
+          throw new ConflictException('Custom alias is already taken.');
+        }
+
+        shortCode = sanitizedAlias;
+      } else {
+        do {
+          shortCode = this.generateShortCode();
+        } while (await this.urlModel.findOne({ shortCode }));
       }
 
+      // Calculate Expiration Date
+      let calculatedExpiresAt: Date | null = null;
+      const now = new Date();
+
+      if (dto.expiresAt) {
+        calculatedExpiresAt = new Date(dto.expiresAt);
+        if (calculatedExpiresAt <= now) {
+          throw new BadRequestException('Expiration date must be in the future.');
+        }
+      } else if (dto.expiresInDays) {
+        calculatedExpiresAt = new Date(now.getTime() + dto.expiresInDays * 24 * 60 * 60 * 1000);
+      } else if (dto.expiresInHours) {
+        calculatedExpiresAt = new Date(now.getTime() + dto.expiresInHours * 60 * 60 * 1000);
+      }
+
+      // Create the URL record with expiration
       const newUrl = await this.urlModel.create({
         originalUrl: dto.originalUrl,
         shortCode,
         userId,
+        expiresAt: calculatedExpiresAt,
       });
 
-      // Publish event to Analytics & Notification microservices
-      const eventPayload = {
-        urlId: newUrl._id,
-        shortCode: newUrl.shortCode,
-        originalUrl: newUrl.originalUrl,
-        userId,
-        createdAt: newUrl.createdAt,
+      const creationPayload = {
+        event: 'url.created',
+        data: {
+          urlId: newUrl._id,
+          shortCode: newUrl.shortCode,
+          originalUrl: newUrl.originalUrl,
+          userId,
+          expiresAt: newUrl.expiresAt,
+          createdAt: newUrl.createdAt,
+        },
       };
-      this.publisher.publish('url.created', eventPayload);
+
+      this.publisher.publish('url.created', creationPayload);
+      
 
       return { success: true, data: newUrl };
     } catch (error: any) {
-      throw new HttpException(error.message || 'Failed to create short URL', error.status || HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        error.message || 'Failed to create short URL', 
+        error.status || HttpStatus.BAD_REQUEST
+      );
     }
-  }
-
-  async getUserUrls(userId: string) {
-    return this.urlModel.find({ userId }).sort({ createdAt: -1 });
   }
 
   async getOriginalUrl(shortCode: string, req: any) {
@@ -65,37 +120,44 @@ export class UrlService {
       throw new NotFoundException('Short URL not found or inactive');
     }
 
-    // Increment click count
+    // Check if the URL has expired
+    if (urlRecord.expiresAt && new Date() > new Date(urlRecord.expiresAt)) {
+      // Automatically set to inactive if expired
+      urlRecord.isActive = false;
+      await urlRecord.save();
+      throw new GoneException('This short URL has expired and is no longer available.');
+    }
+
     urlRecord.clicks += 1;
     await urlRecord.save();
 
-
-    
-    // Extract detailed user & request metadata
     const rawIp = 
       req?.headers['x-forwarded-for'] || 
       req?.socket?.remoteAddress || 
       req?.ip || 
       '';
 
-    // Clean IP (handle comma-separated arrays from proxies and remove IPv6 prefix if present)
     let ipAddress = Array.isArray(rawIp) ? rawIp[0] : rawIp.split(',')[0].trim();
     if (ipAddress.startsWith('::ffff:')) {
       ipAddress = ipAddress.substring(7);
     }
 
-    const userAgent = req?.headers['user-agent'] || 'unknown';
+    const userAgentString = req?.headers['user-agent'] || '';
     const referer = req?.headers['referer'] || req?.headers['referrer'] || 'direct';
     const clickedAt = new Date();
 
-    // Lookup Country & State using geoip-lite
-    
     const geo = geoip.lookup(ipAddress);
-    const country = geo ? geo.country : 'Unknown'; // e.g., 'US', 'NG', 'CA'
-    const state = geo ? geo.region : 'Unknown';   // e.g., 'TX', 'LA', 'ON'
+    const country = geo ? geo.country : 'Unknown';
+    const state = geo ? geo.region : 'Unknown';
     const city = geo ? geo.city : 'Unknown';
 
-    // 4. Construct comprehensive event payload for Analytics
+    const parser = new UAParser(userAgentString);
+    const uaResult = parser.getResult();
+
+    const browser = uaResult.browser.name ? `${uaResult.browser.name} ${uaResult.browser.version || ''}`.trim() : 'Unknown';
+    const operatingSystem = uaResult.os.name ? `${uaResult.os.name} ${uaResult.os.version || ''}`.trim() : 'Unknown';
+    const deviceType = uaResult.device.type ? uaResult.device.type : 'desktop';
+
     const clickPayload = {
       event: 'url.clicked',
       data: {
@@ -109,15 +171,16 @@ export class UrlService {
           country,
           state,
           city,
-          userAgent,
+          browser,
+          operatingSystem,
+          deviceType,
+          userAgent: userAgentString,
           referer,
           clickedAt,
         },
       },
     };
-    
 
-    // Publish event to Analytics microservice for tracking clicks
     this.publisher.publish('url.clicked', clickPayload);
 
     return urlRecord.originalUrl;
@@ -136,12 +199,14 @@ export class UrlService {
 
     await urlRecord.save();
 
-    // Publish update event
     this.publisher.publish('url.updated', {
-      urlId: urlRecord._id,
-      shortCode: urlRecord.shortCode,
-      originalUrl: urlRecord.originalUrl,
-      userId,
+      event: 'url.updated',
+      data: {
+        urlId: urlRecord._id,
+        shortCode: urlRecord.shortCode,
+        originalUrl: urlRecord.originalUrl,
+        userId,
+      },
     });
 
     return { success: true, message: 'URL updated successfully', data: urlRecord };

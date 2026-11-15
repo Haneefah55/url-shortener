@@ -25,6 +25,9 @@ export class Url extends Document {
 	@Prop({ })
   userId!: string;
 
+  @Prop({ type: Date, default: null })
+  expiresAt!: Date; 
+
 }
 
 export const UrlSchema = SchemaFactory.createForClass(Url);
