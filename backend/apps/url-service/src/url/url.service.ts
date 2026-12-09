@@ -7,6 +7,7 @@ import { UpdateUrlDto } from './dto/update-url.dto';
 import * as crypto from 'crypto';
 import * as geoip from 'geoip-lite';
 import { UAParser } from 'ua-parser-js';
+import axios from 'axios';
 
 @Injectable()
 export class UrlService {
@@ -210,5 +211,79 @@ export class UrlService {
     });
 
     return { success: true, message: 'URL updated successfully', data: urlRecord };
+  }
+
+  async checkUrl(url: string) {
+    
+  try {
+    const response = await axios.get(url, {
+      timeout: 5000,
+      maxRedirects: 5,
+      validateStatus: () => true,
+    });
+
+    switch (response.status) {
+      case 200:
+        return {
+          exists: true,
+          statusCode: 200,
+          message: 'URL is available',
+        };
+
+      case 301:
+      case 302:
+      case 307:
+      case 308:
+        return {
+          exists: true,
+          statusCode: response.status,
+          message: 'URL is available but redirects',
+        };
+
+      case 401:
+        return {
+          exists: true,
+          statusCode: 401,
+          message: 'URL exists but requires authentication',
+        };
+
+      case 403:
+        return {
+          exists: true,
+          statusCode: 403,
+          message: 'URL exists but access is forbidden',
+        };
+
+      case 404:
+        return {
+          exists: false,
+          statusCode: 404,
+          message: 'URL does not exist',
+        };
+
+      case 500:
+      case 502:
+      case 503:
+      case 504:
+        return {
+          exists: false,
+          statusCode: response.status,
+          message: 'The website is currently unavailable',
+        };
+
+      default:
+        return {
+          exists: false,
+          statusCode: response.status,
+          message: `Unexpected HTTP status: ${response.status}`,
+        };
+    }
+  } catch (error) {
+    return {
+      exists: false,
+      statusCode: null,
+      message: 'Could not reach the URL',
+    };
+  }
   }
 }

@@ -6,8 +6,10 @@ import { CreateUrlDto } from './dto/create-url.dto'
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
+  /**
 	@Post("create")
   create(@Body() dto: CreateUrlDto) {
     return this.appService.create(dto)
   }
+  **/
 }

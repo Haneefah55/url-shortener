@@ -7,7 +7,7 @@ import { EmailModule } from './email/email.module'
 
 @Module({
   imports: [
-    MongooseModule.forRoot(process.env.MONGODB_URI!, {
+    MongooseModule.forRoot(process.env.NOTIFICATIONDB_URI!, {
       connectionFactory: (connection) => {
         connection.on('connected', () => {
           console.log('✅ MongoDB connected');

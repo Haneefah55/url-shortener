@@ -5,6 +5,6 @@ export interface UserCreatedEvent {
   userId: string
   token: string
   username: string
-  
-  
+  eventType: string
+  eventId: string  
 }

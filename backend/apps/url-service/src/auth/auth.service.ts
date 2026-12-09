@@ -1,7 +1,9 @@
 import { Injectable, ConflictException, BadRequestException, HttpStatus, HttpException } from '@nestjs/common';
 import bcrypt from 'bcryptjs'
+import { nanoid } from 'nanoid'
 import { User } from '../schemas/user.schema'
 import { SignupDto } from '../dto/signup.dto'
+import { LoginDto } from '../dto/login.dto'
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto'
 import { jwtService } from '@nestjs/jwt'
@@ -52,6 +54,8 @@ export class AuthService {
         email: user.email,
         token: user.verificationToken,
         userId: user._id,
+        eventType: "Verification Email",
+        eventId: `evt_${nanoid(7)}`
       }
       await this.publisher.publish("user.created", payload)
 
@@ -82,6 +86,7 @@ export class AuthService {
       
   
       user.emailVerified = true
+      user.lastLogin = new Date(Date.now())
 
       user.verificationTokenExpiresAt = new Date(Date.now())
 
@@ -90,7 +95,9 @@ export class AuthService {
       const payload = {
         email: user.email,
         name: user.username,
-        userId: user._id
+        userId: user._id,
+        eventType: "User Verified Success",
+        eventId: `evt_${nanoid(7)}`
         
       }
       this.publisher.publish("user.verified", payload ) 
@@ -103,6 +110,90 @@ export class AuthService {
     } catch (error: any) {
       console.log("error verifying email", error.message)
       throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR)
+    }
+  }
+
+  async login(dto: LoginDto){
+
+    try {
+
+      const user = await this.userModel.findOne({ email: dto.email })
+
+    
+    if(!user){
+        throw new HttpException("User not found", HttpStatus.BAD_REQUEST)
+    }
+
+    const isPasswordValid = await bcrypt.compare(dto.password, user.password!)
+
+    if(!isPasswordValid){
+      throw new HttpException("Invalid credentials", HttpStatus.BAD_REQUEST)
+    }
+    if(!user.emailVerified){
+      throw new HttpException("Email Not Verified", 400)
+      
+    }
+
+      user.lastLogin = new Date(Date.now())
+
+      await user.save()
+      
+      const { accessToken, refreshToken } = await this.tokenService.generateTokens(String(user._id), user.email, user.tokenVersion)
+
+      
+      return ({ accessToken, refreshToken, user })
+
+      
+    } catch (error: any) {
+
+      console.log("error logining user", error.message)
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR)
+    
+    }
+    
+
+
+
+    
+    
+  }
+
+  
+
+  async sendVerificationEmail(email: string){
+
+    try {
+
+      const user = await this.userModel.findOne({ email })
+
+    
+    if(!user){
+        throw new HttpException("Email not found", HttpStatus.BAD_REQUEST)
+    }
+
+      const token = Math.floor(100000 + Math.random() * 900000).toString()
+
+      user.verificationToken = token
+
+      await user.save()
+      
+      //await sendVerificationEmail(user)
+      const payload ={
+        username: user.username,
+        email: user.email,
+        token: user.verificationToken,
+        userId: user._id,
+        eventType: "Verification Email",
+        eventId: `evt_${nanoid(7)}`
+      }
+      await this.publisher.publish("email.verification.requested", payload)
+
+      return {success: true, message: "email verification event sent to notification queue"}
+      
+
+      
+    } catch (error) {
+      
     }
   }
 

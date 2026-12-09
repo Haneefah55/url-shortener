@@ -16,7 +16,7 @@ import { UrlModule } from './url/url.module';
 
 @Module({
   imports:[
-			MongooseModule.forRoot(process.env.MONGODB_URI!, {
+			MongooseModule.forRoot(process.env.URL_URI!, {
       connectionFactory: (connection) => {
         connection.on('connected', () => {
           console.log('✅ MongoDB connected');

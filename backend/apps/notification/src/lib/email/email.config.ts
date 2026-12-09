@@ -6,14 +6,14 @@ import { HttpException, HttpStatus } from '@nestjs/common'
 const resend = new Resend(process.env.RESEND_API_KEY!);
 
 
-const sender = 'Echo <onboarding@resend.dev>'
+const sender = 'Shortlinks <shortlinks@haniexy.com>'
 
 export const sendEmail = async(emailData: EmailData)=> {
 
     
       const { data, error } = await resend.emails.send({
       from: sender,
-      to: "olasupoomotayo@gmail.com", //emailData.email,
+      to: emailData.email,
       subject: emailData.subject,
       html: emailData.template
     })

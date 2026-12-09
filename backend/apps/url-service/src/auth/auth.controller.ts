@@ -40,18 +40,35 @@ export class AuthController {
 
     try {
 
-      res.cookie('accessToken', accessToken, {
+      const { accessToken, refreshToken, user} = await this.authService.verifyEmail(code)
+
+    res.cookie('accessToken', accessToken, {
       httpOnly: true, // Prevents JavaScript (XSS) access
       secure: process.env.NODE_ENV! === 'production', // Requires HTTPS in production
       sameSite: 'strict', // CSRF mitigation
-      maxAge: 1000 * 60 * 60 * 24, // 1 day
-      path: '/',
+      maxAge: 1000 * 60 * 15, // 15 mins
+      path: '/api',
+    });
+  
+    res.cookie('refreshToken', refreshToken, {
+      httpOnly: true, // Prevents JavaScript (XSS) access
+      secure: process.env.NODE_ENV! === 'production', // Requires HTTPS in production
+      sameSite: 'strict', // CSRF mitigation
+      maxAge: 1000 * 60 * 60 * 7, // 7days
+      path: '/api/auth/refresh',
     });
 
-      
-
-    return { success: true, message: 'Login successful', user };
+  const userData= {
+    id: user._id,
+    email: user.email,
+    isVerified: user.emailVerified,
+    urlLimit: user.urlLimit,
+    lastLogin: user.lastLogin,
+    createdAt: user.createdAt
     
+  }
+
+  return ({ message: "user login successfully", userData})
     
     } catch (error: any) {
       throw new HttpException(error.message, 400)
@@ -122,7 +139,7 @@ try {
     
     
   }
-
+/***
   @Get('google')
   redirectToGoogle(
     @Res() res: Response) {
@@ -156,6 +173,14 @@ try {
   // Redirect user back to your frontend dashboard/home page after successful login
   return res.redirect(process.env.FRONTEND_REDIRECT_URL || 'http://localhost:3000/dashboard');
 }
+
+**/
+  async handleEmailVerification(
+    @Body() email: string,
+    @Res({ passthrough: true }) res: Response,
+  ){
+    
+  }
 
 
   

@@ -21,7 +21,7 @@ export const VERIFICATIONEMAILTEMP=`
                     <!-- Header Bar -->
                     <tr>
                         <td style="background-color: #2563eb; padding: 24px; text-align: center;">
-                            <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.5px;">Echo</h1>
+                            <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.5px;">ShortLinks</h1>
                         </td>
                     </tr>
 
@@ -53,11 +53,11 @@ export const VERIFICATIONEMAILTEMP=`
                     <tr>
                         <td style="background-color: #f8fafc; padding: 20px 28px; text-align: center; border-top: 1px solid #f1f5f9;">
                             <p style="margin: 0 0 8px 0; font-size: 12px; color: #94a3b8;">
-                                &copy; {{year}} Echo, Inc. All rights reserved.
+                                &copy; {{year}} Shortlinks, Inc. All rights reserved.
                             </p>
                             <p style="margin: 0; font-size: 12px; color: #94a3b8;">
-                                <a href="https://echo.tech/support" style="color: #2563eb; text-decoration: none;">Support</a> &bull; 
-                                <a href="https://echo.tech/privacy" style="color: #2563eb; text-decoration: none;">Privacy Policy</a>
+                                <a href="#" style="color: #2563eb; text-decoration: none;">Support</a> &bull; 
+                                <a href="#://echo.tech/privacy" style="color: #2563eb; text-decoration: none;">Privacy Policy</a>
                             </p>
                         </td>
                     </tr>

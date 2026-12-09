@@ -23,7 +23,7 @@ export class User {
   email!: string
 
   @Prop({ type: String, required: true, trim: true, minLength: 8 })
-  password?: string
+  password!: string
 
   @Prop({ type: Boolean, default: false })
   emailVerified!: boolean
