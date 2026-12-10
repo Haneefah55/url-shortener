@@ -1,13 +1,16 @@
-import { Injectable, HttpException, HttpStatus, NotFoundException, ConflictException, BadRequestException, GoneException } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus, NotFoundException, ConflictException, BadRequestException, GoneException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Url, UrlDocument } from './schemas/url.schema';
+import { nanoid } from 'nanoid'
+import { Url } from '../schemas/url.schema';
+import { User } from '../schemas/user.schema';
 import { CreateUrlDto } from './dto/create-url.dto';
 import { UpdateUrlDto } from './dto/update-url.dto';
 import * as crypto from 'crypto';
 import * as geoip from 'geoip-lite';
 import { UAParser } from 'ua-parser-js';
 import axios from 'axios';
+import { RabbitMQPublisherService} from '../rabbitMQ/rabbitmq-publisher.service'
 
 @Injectable()
 export class UrlService {
@@ -16,8 +19,9 @@ export class UrlService {
   ];
 
   constructor(
-    @InjectModel(Url.name) private readonly urlModel: Model<UrlDocument>,
-    private readonly publisher: any,
+    @InjectModel(Url.name) private readonly urlModel: Model<Url>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly publisher: RabbitMQPublisherService,
   ) {}
 
   private generateShortCode(): string {
@@ -68,35 +72,45 @@ export class UrlService {
       }
 
       // Calculate Expiration Date
-      let calculatedExpiresAt: Date | null = null;
+      let calculatedExpiresAt;
       const now = new Date();
-
-      if (dto.expiresAt) {
+      
+      if(dto.expiresAt){
         calculatedExpiresAt = new Date(dto.expiresAt);
         if (calculatedExpiresAt <= now) {
           throw new BadRequestException('Expiration date must be in the future.');
         }
-      } else if (dto.expiresInDays) {
-        calculatedExpiresAt = new Date(now.getTime() + dto.expiresInDays * 24 * 60 * 60 * 1000);
-      } else if (dto.expiresInHours) {
-        calculatedExpiresAt = new Date(now.getTime() + dto.expiresInHours * 60 * 60 * 1000);
+        const newUrl = await this.urlModel.create({
+        originalUrl: dto.originalUrl,
+        shortCode,
+        userId,
+        expiresAt: new Date(calculatedExpiresAt),
+      });
+        
       }
+    
 
       // Create the URL record with expiration
       const newUrl = await this.urlModel.create({
         originalUrl: dto.originalUrl,
         shortCode,
         userId,
-        expiresAt: calculatedExpiresAt,
+        
       });
 
+      const user = await this.userModel.findById(userId)
+
+      const email = user?.email
+
       const creationPayload = {
-        event: 'url.created',
+        eventId: `evt_${nanoid(7)}`,
+        eventType: "New Url Created",
         data: {
           urlId: newUrl._id,
           shortCode: newUrl.shortCode,
           originalUrl: newUrl.originalUrl,
           userId,
+          email,
           expiresAt: newUrl.expiresAt,
           createdAt: newUrl.createdAt,
         },
@@ -132,11 +146,12 @@ export class UrlService {
     urlRecord.clicks += 1;
     await urlRecord.save();
 
+    const userId = urlRecord.userId
+
     const rawIp = 
       req?.headers['x-forwarded-for'] || 
       req?.socket?.remoteAddress || 
-      req?.ip || 
-      '';
+      req?.ip || '';
 
     let ipAddress = Array.isArray(rawIp) ? rawIp[0] : rawIp.split(',')[0].trim();
     if (ipAddress.startsWith('::ffff:')) {
@@ -159,10 +174,17 @@ export class UrlService {
     const operatingSystem = uaResult.os.name ? `${uaResult.os.name} ${uaResult.os.version || ''}`.trim() : 'Unknown';
     const deviceType = uaResult.device.type ? uaResult.device.type : 'desktop';
 
+
+    const user = await this.userModel.findById(userId)
+
+    const email = user?.email
+    
     const clickPayload = {
-      event: 'url.clicked',
+      eventId: `evt_${nanoid(7)}`,
+      eventType: "Url Clicked",
       data: {
         urlId: urlRecord._id,
+        email,
         shortCode: urlRecord.shortCode,
         originalUrl: urlRecord.originalUrl,
         userId: urlRecord.userId,
@@ -182,9 +204,9 @@ export class UrlService {
       },
     };
 
-    this.publisher.publish('url.clicked', clickPayload);
+   // this.publisher.publish('url.clicked', clickPayload);
 
-    return urlRecord.originalUrl;
+    return { originalUrl: urlRecord.originalUrl, clickInfo: clickPayload } 
   }
 
   async updateUrl(userId: string, urlId: string, dto: UpdateUrlDto) {
@@ -200,15 +222,22 @@ export class UrlService {
 
     await urlRecord.save();
 
-    this.publisher.publish('url.updated', {
-      event: 'url.updated',
+    const user = await this.userModel.findById(userId)
+
+    const email = user?.email
+
+   /** this.publisher.publish('url.updated', {
+      eventId: `evt_${nanoid(7)}`,
+      eventType: "Url Updated",
       data: {
         urlId: urlRecord._id,
         shortCode: urlRecord.shortCode,
         originalUrl: urlRecord.originalUrl,
         userId,
+        email,
       },
     });
+    **/
 
     return { success: true, message: 'URL updated successfully', data: urlRecord };
   }
@@ -285,5 +314,22 @@ export class UrlService {
       message: 'Could not reach the URL',
     };
   }
+    
+  }
+
+  async getUserUrls(id: string ){
+
+    try {
+      const urls = await this.urlModel.findOne({ userId: id }).lean()
+
+      const urlData = JSON.parse(JSON.stringify(urls))
+      if(!urlData || urlData.length === 0){
+        return ({ message: "no urls found "})
+      }
+
+      return urlData
+    } catch (error: any) {
+      return error.message
+    }
   }
 }

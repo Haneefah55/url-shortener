@@ -6,7 +6,7 @@ import { SignupDto } from '../dto/signup.dto'
 import { LoginDto } from '../dto/login.dto'
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto'
-import { jwtService } from '@nestjs/jwt'
+import { JwtService } from '@nestjs/jwt'
 import { TokenService } from './token.service'
 import { Model } from 'mongoose';
 import { RabbitMQPublisherService} from '../rabbitMQ/rabbitmq-publisher.service'
@@ -19,7 +19,7 @@ export class AuthService {
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     private publisher: RabbitMQPublisherService,
-    private readonly jwt: jwtService,
+    private readonly jwt: JwtService,
     private tokenService: TokenService,
   ) {}
 
@@ -43,7 +43,7 @@ export class AuthService {
         email: dto.email,
         password: hashedPassword,
         verificationToken: token,
-        verificationTokenExpiresAt: Date.now() + 20  * 60 * 1000  //20 mins
+        verificationTokenExpiresAt: new Date(Date.now() + 20  * 60 * 1000)  //20 mins
 
         
       })
@@ -70,48 +70,56 @@ export class AuthService {
     
   }
 
-  async verifyEmail(code: string){
-
-    try {
-
-      const user = await this.userModel.findOne({
-        isVerified: false,
-        verificationToken: code,
-        verificationTokenExpiresAt: { $gt: Date.now() }
-      })
-
-      if(!user){
-        throw new HttpException("Invalid or Expired verification code", HttpStatus.BAD_REQUEST)
-      }
-      
-  
-      user.emailVerified = true
-      user.lastLogin = new Date(Date.now())
-
-      user.verificationTokenExpiresAt = new Date(Date.now())
-
-      await user.save()
-
-      const payload = {
-        email: user.email,
-        name: user.username,
-        userId: user._id,
-        eventType: "User Verified Success",
-        eventId: `evt_${nanoid(7)}`
-        
-      }
-      this.publisher.publish("user.verified", payload ) 
-      console.log("user verified successfully")
-
-      const { accessToken, refreshToken } = await this.tokenService.generateTokens(String(user._id), user.email, user.tokenVersion)
-
-      
-      return ({ accessToken, refreshToken, user })
-    } catch (error: any) {
-      console.log("error verifying email", error.message)
-      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR)
-    }
+  async verifyEmail(code: string) {
+  const normalizedCode = code?.trim();
+  if (!normalizedCode) {
+    throw new HttpException("Invalid or Expired verification code", HttpStatus.BAD_REQUEST);
   }
+
+  try {
+    console.log("normalizedCode", normalizedCode)
+    // Check your schema field name: use `emailVerified` or `isVerified` consistently
+    const user = await this.userModel.findOne({
+      emailVerified: false,
+      verificationToken: normalizedCode,
+    });
+
+    if (!user) {
+      throw new HttpException("Invalid user", HttpStatus.BAD_REQUEST);
+    }
+
+    if (user.verificationTokenExpiresAt && user.verificationTokenExpiresAt <= new Date()) {
+      throw new HttpException("Invalid or Expired verification code", HttpStatus.BAD_REQUEST);
+    }
+
+    user.emailVerified = true;
+    user.verificationToken = "";
+    user.verificationTokenExpiresAt = new Date();
+    user.lastLogin = new Date();
+
+    await user.save();
+
+    const payload = {
+      email: user.email,
+      username: user.username,
+      userId: user._id,
+      eventType: "User Verified Success",
+      eventId: `evt_${nanoid(7)}`,
+    };
+
+    this.publisher.publish("user.verified", payload);
+
+    const { accessToken, refreshToken } = await this.tokenService.generateTokens(String(user._id), user.email, user.tokenVersion)
+
+    return { accessToken, refreshToken, user };
+  } catch (error: any) {
+    if (error instanceof HttpException) {
+      throw error;
+    }
+    console.log("error verifying email", error.message);
+    throw new HttpException("Failed to verify email", HttpStatus.INTERNAL_SERVER_ERROR);
+  }
+}
 
   async login(dto: LoginDto){
 
@@ -173,8 +181,14 @@ export class AuthService {
 
       const token = Math.floor(100000 + Math.random() * 900000).toString()
 
-      user.verificationToken = token
+      const expires = Date.now() + 20  * 60 * 1000  //20 mins
 
+      console.log("expires", expires)
+      
+      user.verificationToken = token
+      user.verificationTokenExpiresAt = new Date(expires)
+
+      console.log("user.verificationTokenExpiresAt", user.verificationTokenExpiresAt.toLocaleTimeString())
       await user.save()
       
       //await sendVerificationEmail(user)
@@ -192,8 +206,10 @@ export class AuthService {
       
 
       
-    } catch (error) {
-      
+    } catch (error: any) {
+      console.log(error.message, "error sending verification email")
+      throw new HttpException(error.message, 500)
+    
     }
   }
 

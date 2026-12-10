@@ -1,20 +1,19 @@
-import { Controller, Get, Post, Patch, Body, Param, Res, UseGuards } from '@nestjs/common';
-import { Response } from 'express';
+import { Controller, Get, Post, Patch, Body, Param, Res, Req, UseGuards } from '@nestjs/common';
+import type { Response, Request } from 'express';
 import { UrlService } from './url.service';
 import { CreateUrlDto } from '../dto/create-url.dto';
 import { UpdateUrlDto } from '../dto/update-url.dto';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard'; // Adjust path
-import { Public } from '../auth/decorators/public.decorator'; // Adjust path
-import { CurrentUser } from '../auth/decorators/current-user.decorator'; // Adjust path
+import { JwtAuthGuard } from '../guards/auth.guard'; // Adjust path
+import { Public } from '../decorators/public.decorator'; // Adjust path
+import { CurrentUser } from '../decorators/current-user.decorator'; // Adjust path
 
 
 
-@Controller('urls')
+@Controller('url')
 export class UrlController {
   constructor(private readonly urlService: UrlService) {}
 
-
-  //@UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Post()
   async createUrl(
     @CurrentUser('userId') userId: string,
@@ -24,7 +23,7 @@ export class UrlController {
   }
 
   
-  //@UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @Get()
   async getUserUrls(@CurrentUser('userId') userId: string) {
     return this.urlService.getUserUrls(userId);
@@ -46,8 +45,31 @@ export class UrlController {
   async redirectToOriginalUrl(
     @Param('shortCode') shortCode: string,
     @Res() res: Response,
+    @Req() req: Request,
   ) {
-    const originalUrl = await this.urlService.getOriginalUrl(shortCode);
-    return res.redirect(originalUrl);
+    const result = await this.urlService.getOriginalUrl(shortCode, req);
+    return res.redirect(result.originalUrl);
   }
+
+  @Public()
+  @Get('/check:code')
+  async checkUrl(
+    @Param('code') shortCode: string,
+  
+  ){
+
+    const result = await this.urlService.checkUrl(shortCode)
+    return result
+  }
+
+  @Public()
+  @Post("check")
+  async checkAlias(
+    @Body() dto: {alias: string},
+  ){
+
+    return await this.urlService.checkAliasAvailability(dto.alias)
+  }
+
+  
 }

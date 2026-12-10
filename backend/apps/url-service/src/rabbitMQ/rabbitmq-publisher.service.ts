@@ -8,7 +8,7 @@ import 'dotenv/config';
 export class RabbitMQPublisherService implements OnModuleInit, OnModuleDestroy {
   private connection!: ChannelModel;
   private channel!: Channel;
-  private readonly exchangeName = 'url_events_exchange';
+  private readonly exchangeName = 'main_events_exchange';
 
   async onModuleInit() {
     this.connection = await amqp.connect(process.env.RABBITMQ_URL!);

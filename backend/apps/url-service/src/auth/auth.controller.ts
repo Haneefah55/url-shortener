@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from '../dto/login.dto';
 import { SignupDto } from '../dto/signup.dto';
-import dotenv from 'dotenv/config'
+import dotenv from 'dotenv'
 import { OAuth2Client } from 'google-auth-library';
 import { CurrentUser } from '../decorators/current-user.decorator'
 import { Public } from '../decorators/public.decorator'
@@ -17,7 +17,7 @@ dotenv.config()
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
-    private readonly googleService: GoogleAuthService,
+
     ){}
 
   @Public()
@@ -36,11 +36,11 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     
-   const { accessToken, user } = await this.authService.login(dto);
+   
 
     try {
 
-      const { accessToken, refreshToken, user} = await this.authService.verifyEmail(code)
+      const { accessToken, refreshToken, user} = await this.authService.login(dto)
 
     res.cookie('accessToken', accessToken, {
       httpOnly: true, // Prevents JavaScript (XSS) access
@@ -54,9 +54,11 @@ export class AuthController {
       httpOnly: true, // Prevents JavaScript (XSS) access
       secure: process.env.NODE_ENV! === 'production', // Requires HTTPS in production
       sameSite: 'strict', // CSRF mitigation
-      maxAge: 1000 * 60 * 60 * 7, // 7days
+      maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
       path: '/api/auth/refresh',
     });
+      console.log("accessToken", accessToken)
+      console.log("refreshToken", refreshToken)
 
   const userData= {
     id: user._id,
@@ -82,20 +84,20 @@ export class AuthController {
   }
 
 
-  
+  @Public()
   @Post('verify')
   async verifyEmail(
-    @Body() code: string,
+    @Body() dto: { code: string },
     @Res({ passthrough: true }) res: Response,
   ) {
 try {
   
 
-    if(!code){
+    if(!dto.code){
       throw new BadRequestException("verification code is required")
     }
 
-    const { accessToken, refreshToken, user} = await this.authService.verifyEmail(code)
+    const { accessToken, refreshToken, user} = await this.authService.verifyEmail(dto.code)
 
     res.cookie('accessToken', accessToken, {
       httpOnly: true, // Prevents JavaScript (XSS) access
@@ -109,7 +111,7 @@ try {
       httpOnly: true, // Prevents JavaScript (XSS) access
       secure: process.env.NODE_ENV! === 'production', // Requires HTTPS in production
       sameSite: 'strict', // CSRF mitigation
-      maxAge: 1000 * 60 * 60 * 7, // 7days
+      maxAge: 1000 * 60 * 60 * 24 * 7, // 7days
       path: '/api/auth/refresh',
     });
 
@@ -175,11 +177,15 @@ try {
 }
 
 **/
-  async handleEmailVerification(
-    @Body() email: string,
+  @Public()
+  @Post('resend-email')
+  async handleSendEmailVerification(
+    @Body() dto: { email: string },
     @Res({ passthrough: true }) res: Response,
   ){
-    
+
+    const result = await this.authService.sendVerificationEmail(dto.email)
+    return result
   }
 
 

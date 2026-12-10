@@ -1,17 +1,21 @@
+
 import { Module, NestModule, MiddlewareConsumer, RequestMethod } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { AuthGuard } from './guards/auth.guard'
+import { JwtModule } from '@nestjs/jwt'
+import { JwtAuthGuard } from './guards/auth.guard'
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import 'dotenv/config';
 import { MongooseModule } from '@nestjs/mongoose'
 import { Url, UrlSchema } from './schemas/url.schema';
+import { User, UserSchema } from './schemas/user.schema';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { AuthMiddleware } from './middleware/auth.middleware'
-import { RabbitMQPublisherService } from './events/rabbitmq-publisher.service';
-
+import { RabbitMQPublisherService } from './rabbitMQ/rabbitmq-publisher.service';
+import { JwtService } from '@nestjs/jwt'
 import { AuthModule } from './auth/auth.module';
 import { UrlModule } from './url/url.module';
+import { RedisModule } from './redis/redis.module'
 
 
 @Module({
@@ -33,15 +37,23 @@ import { UrlModule } from './url/url.module';
         return connection;
       },
     }),
+
+    MongooseModule.forFeature([
+      { name: User.name, schema: UserSchema },
+      { name: Url.name, schema: UrlSchema },
+    ]),
+    JwtModule.register({}),
 			AuthModule,
+    RedisModule,
 			UrlModule],
   controllers: [AppController],
   providers: [
     AppService,
+    JwtService,
     RabbitMQPublisherService,
     {
       provide: APP_GUARD,
-      useClass: AuthGuard,
+      useClass: JwtAuthGuard,
     },
   ],
 })

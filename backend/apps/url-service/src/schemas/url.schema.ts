@@ -10,10 +10,10 @@ export class Url extends Document {
   shortCode!: string;
 
   @Prop({ required: true })
-  longUrl!: string;
+  originalUrl!: string;
 
   @Prop({ default: true })
-  isactive!: boolean
+  isActive!: boolean
   
   @Prop({ default: 0 })
   clicks!: number;
@@ -25,8 +25,12 @@ export class Url extends Document {
 	@Prop({ })
   userId!: string;
 
-  @Prop({ type: Date, default: null })
-  expiresAt!: Date; 
+  
+  @Prop({
+  type: Date,
+  default: () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+})
+expiresAt?: Date;
 
 }
 

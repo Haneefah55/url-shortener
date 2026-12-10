@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { EmailService } from './email.service';
 import { EmailController } from './email.controller';
 import { MongooseModule } from '@nestjs/mongoose'
-import { RabbitMQPublisherService} from '../events/rabbitmq-publisher.service'
+import { RabbitMQPublisherService} from '../rabbitMQ/rabbitmq-publisher.service'
 import { Email, EmailSchema } from '../schemas/email.schema'
 import { Events, EventsSchema } from '../schemas/events.schema'
 

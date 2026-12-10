@@ -3,6 +3,7 @@ import {MongooseModule } from '@nestjs/mongoose'
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 import { EmailModule } from './email/email.module'
+import { RabbitMQPublisherService } from './rabbitMQ/rabbitmq-publisher.service'
 
 
 @Module({

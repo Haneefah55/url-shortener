@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { sendVerificationEmail } from '../lib/email/email'
-import { UserCreatedEvent } from '../lib/interfaces/emailevent.interface'
-import { RabbitMQPublisherService } from '../events/rabbitmq-publisher.service'
+import { sendVerificationEmail, sendUrlCreatedEmail, sendUserVerifiedEmail } from '../lib/email/email'
+import { UserCreatedEvent, UrlCreatedEvent} from '../lib/interfaces/emailevent.interface'
+import { RabbitMQPublisherService } from '../rabbitMQ/rabbitmq-publisher.service'
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Email, EmailStatus } from '../schemas/email.schema'
@@ -37,7 +37,6 @@ export class EmailService {
       }
       const newEvent = await this.eventsModel.create({
         eventId,
-        type: "verification email",
         userId,
         eventType
         
@@ -74,5 +73,80 @@ export class EmailService {
       console.log(error)
       return error.message    }
     
+  }
+
+  async handleUserVerified(email: string){
+
+    try {
+      const result = await sendUserVerifiedEmail(email)
+      console.log("user.verifed")
+    } catch (error) {
+      
+    }
+  }
+
+  async sendUrlCreatedEmail(data: UrlCreatedEvent){
+
+    try {
+
+      const email = data.data.email
+      const userId = data.data.userId
+      const eventId = data.eventId
+      const eventType = data.eventType
+      const shortUrl = data.data.shortCode
+      const originalUrl = data.data.originalUrl
+      const createdAt = data.data.createdAt
+      
+
+      const eventsProcessed = await this.eventsModel.findOne({ eventId })
+
+      if(eventsProcessed){
+      return 
+      }
+
+      const emailProcessed = await this.emailModel.findOne({ email, status: EmailStatus.Sent })
+
+      if(emailProcessed){
+        return
+      }
+      const newEvent = await this.eventsModel.create({
+        eventId,
+        userId,
+        eventType
+        
+      })
+
+      const newEmail = await this.emailModel.create({
+        userId,
+        email,
+        type: "url created email",
+        
+      
+      })
+
+      const result = await sendUrlCreatedEmail(email, 
+  shortUrl, 
+  originalUrl,
+  createdAt)
+
+      if (result.error){
+        console.log("email failed", result)
+        this.publisher.publish("email.failed", result)
+        newEmail.status = EmailStatus.Failed
+        await newEmail.save()
+        
+        return result
+      }
+
+      console.log(" email sent")
+      this.publisher.publish("email.sent", result)
+      newEmail.status = EmailStatus.Sent
+      
+      return result
+      
+    } catch (error: any) {
+      console.log(error)
+      return error.message
+    }
   }
 }

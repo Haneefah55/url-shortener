@@ -24,9 +24,9 @@ export class RabbitMQPublisherService implements OnModuleInit, OnModuleDestroy {
 					this.channel.publish(this.exchangeName, '', payload, { persistent: true });
 				console.log(`${pattern} is published to the ${this.exchangeName} successfully`)
 			} catch (error: any) {
-				console.log("error publishing to the main_events_exchange", error)
+				console.log("error publishing to the url_events_exchange", error)
 
-				throw new HttpException("Error publishing to the main_events_exchange", HttpStatus.INTERNAL_SERVER_ERROR)
+				throw new HttpException("Error publishing to the url_events_exchange", HttpStatus.INTERNAL_SERVER_ERROR)
 			}
     
 			

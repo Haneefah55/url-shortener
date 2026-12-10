@@ -4,7 +4,7 @@ import { User } from '../schemas/user.schema'
 import { SignupDto } from '../dto/signup.dto'
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto'
-import { jwtService } from '@nestjs/jwt'
+import { JwtService } from '@nestjs/jwt'
 import { TokenService } from './token.service'
 import { Model } from 'mongoose';
 import { RabbitMQPublisherService} from '../rabbitMQ/rabbitmq-publisher.service'
@@ -21,7 +21,7 @@ export class GoogleAuthService {
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     private publisher: RabbitMQPublisherService,
-    private readonly jwt: jwtService,
+    private readonly jwt: JwtService,
     private tokenService: TokenService,
   ) {}
 

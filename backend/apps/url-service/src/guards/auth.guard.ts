@@ -1,4 +1,9 @@
-import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -6,27 +11,43 @@ import { Reflector } from '@nestjs/core';
 import { User, UserDocument } from '../schemas/user.schema';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  if (!cookieHeader) return {};
+  return cookieHeader.split(';').reduce<Record<string, string>>((acc, part) => {
+    const [rawKey, ...rest] = part.trim().split('=');
+    if (!rawKey || rest.length === 0) return acc;
+    acc[rawKey] = decodeURIComponent(rest.join('=').trim());
+    return acc;
+  }, {});
+}
+
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
-    private readonly reflector: Reflector, // Added reflector
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    // 1. Check if the route is marked as @Public()
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
 
     if (isPublic) {
-      return true; // Bypass authentication
+      return true;
     }
 
     const request = context.switchToHttp().getRequest();
-    const token = request.cookies?.accessToken;
+    console.log(request.headers)
+    console.log(request.headers?.cookies)
+    const cookies = request.headers?.cookies     
+    // request.cookies && Object.keys(request.cookies).length > 0
+       // ? request.cookies
+       // : parseCookieHeader(request.headers?.cookie);
+
+    const token = cookies;
 
     if (!token) {
       throw new UnauthorizedException('Unauthorized User');
@@ -55,10 +76,13 @@ export class JwtAuthGuard implements CanActivate {
 
       return true;
     } catch (error: any) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
       throw new UnauthorizedException(
-        error.message === 'jwt expired' 
-          ? 'Access token expired' 
-          : 'Invalid access token'
+        error.message === 'jwt expired'
+          ? 'Access token expired'
+          : 'Invalid access token',
       );
     }
   }
