@@ -28,6 +28,7 @@ export class UrlService {
     return crypto.randomBytes(4).toString('base64url').substring(0, 6);
   }
 
+  // check if shortcode is available 
   async checkAliasAvailability(alias: string) {
     const sanitizedAlias = alias.toLowerCase().trim();
 
@@ -48,87 +49,91 @@ export class UrlService {
     };
   }
 
+  // create a short url
   async createUrl(userId: string, dto: CreateUrlDto) {
+ 
     try {
-      let shortCode: string;
+    let shortCode: string;
 
-      if (dto.customAlias) {
-        const sanitizedAlias = dto.customAlias.trim();
+    if (dto.customAlias) {
+      const sanitizedAlias = dto.customAlias.trim();
 
-        if (this.reservedAliases.includes(sanitizedAlias.toLowerCase())) {
-          throw new BadRequestException(`The alias "${sanitizedAlias}" is reserved and cannot be used.`);
-        }
-
-        const existing = await this.urlModel.findOne({ shortCode: sanitizedAlias });
-        if (existing) {
-          throw new ConflictException('Custom alias is already taken.');
-        }
-
-        shortCode = sanitizedAlias;
-      } else {
-        do {
-          shortCode = this.generateShortCode();
-        } while (await this.urlModel.findOne({ shortCode }));
+      if (this.reservedAliases.includes(sanitizedAlias.toLowerCase())) {
+        throw new BadRequestException(
+          `The alias "${sanitizedAlias}" is reserved and cannot be used.`,
+        );
       }
 
-      // Calculate Expiration Date
-      let calculatedExpiresAt;
-      const now = new Date();
-      
-      if(dto.expiresAt){
-        calculatedExpiresAt = new Date(dto.expiresAt);
-        if (calculatedExpiresAt <= now) {
-          throw new BadRequestException('Expiration date must be in the future.');
-        }
-        const newUrl = await this.urlModel.create({
-        originalUrl: dto.originalUrl,
-        shortCode,
-        userId,
-        expiresAt: new Date(calculatedExpiresAt),
-      });
-        
+      const existing = await this.urlModel.findOne({ shortCode: sanitizedAlias });
+      if (existing) {
+        throw new ConflictException('Custom code is already taken.');
       }
+
+      shortCode = sanitizedAlias;
+    } else {
+      shortCode = this.generateShortCode();
+      const urlExist = await this.urlModel.findOne({ shortCode });
+
+      if (urlExist) {
+        throw new ConflictException('Generated short code collision. Please retry.');
+      }
+    }
+
     
 
-      // Create the URL record with expiration
-      const newUrl = await this.urlModel.create({
-        originalUrl: dto.originalUrl,
-        shortCode,
-        userId,
-        
-      });
+    let calculatedExpiresAt: Date | undefined;
 
-      const user = await this.userModel.findById(userId)
-
-      const email = user?.email
-
-      const creationPayload = {
-        eventId: `evt_${nanoid(7)}`,
-        eventType: "New Url Created",
-        data: {
-          urlId: newUrl._id,
-          shortCode: newUrl.shortCode,
-          originalUrl: newUrl.originalUrl,
-          userId,
-          email,
-          expiresAt: newUrl.expiresAt,
-          createdAt: newUrl.createdAt,
-        },
-      };
-
-      this.publisher.publish('url.created', creationPayload);
-      
-
-      return { success: true, data: newUrl };
-    } catch (error: any) {
-      throw new HttpException(
-        error.message || 'Failed to create short URL', 
-        error.status || HttpStatus.BAD_REQUEST
-      );
-    }
+if (dto.expiresAt) {
+  calculatedExpiresAt = new Date(dto.expiresAt);
+  if (Number.isNaN(calculatedExpiresAt.getTime()) || calculatedExpiresAt <= new Date()) {
+    throw new BadRequestException('Expiration date must be in the future.');
   }
+}
+
+const newUrl = await this.urlModel.create({
+  originalUrl: dto.originalUrl,
+  shortCode,
+  userId,
+  isActive: true,
+  ...(calculatedExpiresAt && { expiresAt: calculatedExpiresAt }),
+});
+
+
+    const user = await this.userModel.findById(userId);
+    const email = user?.email;
+
+    const creationPayload = {
+      eventId: `evt_${nanoid(7)}`,
+      eventType: 'New Url Created',
+      data: {
+        urlId: newUrl._id,
+        shortCode: newUrl.shortCode,
+        originalUrl: newUrl.originalUrl,
+        userId,
+        email,
+        expiresAt: newUrl.expiresAt ?? null,
+        createdAt: newUrl.createdAt,
+      },
+    };
+
+    this.publisher.publish('url.created', creationPayload);
+
+    return { success: true, data: newUrl };
+  } catch (error: any) {
+    if (error instanceof HttpException) {
+      throw error;
+    }
+    throw new HttpException(
+      error.message || 'Failed to create short URL',
+      error.status || HttpStatus.BAD_REQUEST,
+    );
+  }
+}
 
   async getOriginalUrl(shortCode: string, req: any) {
+    
+    console.log("shortCode from service", shortCode)
+    
     const urlRecord = await this.urlModel.findOne({ shortCode, isActive: true });
     
     if (!urlRecord) {
@@ -205,6 +210,8 @@ export class UrlService {
     };
 
    // this.publisher.publish('url.clicked', clickPayload);
+    console.log("originalUrl", urlRecord.originalUrl)
+    console.log("shortcode", urlRecord.shortCode)
 
     return { originalUrl: urlRecord.originalUrl, clickInfo: clickPayload } 
   }

@@ -41,21 +41,27 @@ export class UrlController {
 
   
   @Public()
-  @Get(':shortCode')
+  @Get('r/:shortCode')
   async redirectToOriginalUrl(
     @Param('shortCode') shortCode: string,
     @Res() res: Response,
     @Req() req: Request,
   ) {
+    console.log("shortCode from controller", shortCode)
+
+    
     const result = await this.urlService.getOriginalUrl(shortCode, req);
-    return res.redirect(result.originalUrl);
+    const targetUrl = /^https?:\/\//i.test(result.originalUrl)
+  ? result.originalUrl
+  : `https://${result.originalUrl}`;
+    return res.redirect(targetUrl);
   }
 
   @Public()
-  @Get('/check:code')
+  @Get('check/:code')
   async checkUrl(
     @Param('code') shortCode: string,
-  
+    
   ){
 
     const result = await this.urlService.checkUrl(shortCode)
@@ -63,7 +69,7 @@ export class UrlController {
   }
 
   @Public()
-  @Post("check")
+  @Post("alias")
   async checkAlias(
     @Body() dto: {alias: string},
   ){

@@ -59,6 +59,7 @@ export class AuthController {
     });
       console.log("accessToken", accessToken)
       console.log("refreshToken", refreshToken)
+      console.log("userId", user._id)
 
   const userData= {
     id: user._id,
